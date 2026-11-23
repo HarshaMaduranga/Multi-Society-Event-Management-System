@@ -254,7 +254,7 @@ function ClubSyncApp() {
 
     // page title, scroll to top and focus the heading on every view change
     useEffect(() => {
-        document.title = `${currentEntry.name} · ClubSync`;
+        document.title = `${currentEntry.name} · SocietySync`;
         window.scrollTo({ top: 0 });
         document.querySelector('[data-view-heading]')?.focus({ preventScroll: true });
     }, [currentEntry.name, currentViewId, nav.pos]);
@@ -1418,11 +1418,11 @@ function ClubSyncApp() {
 
             <header className="main-header-wrapper">
                 <div className="main-header">
-                    <button type="button" className="logo-btn" onClick={goHome} aria-label="ClubSync – go to home page">
+                    <button type="button" className="logo-btn" onClick={goHome} aria-label="SocietySync – go to home page">
                         <BrandMark />
                         <div className="brand-text">
                             <h1>
-                                Club<span>Sync</span>
+                                Society<span>Sync</span>
                             </h1>
                             <p>Club events &amp; tasks, organised</p>
                         </div>
@@ -1471,7 +1471,7 @@ function ClubSyncApp() {
                 </div>
             </main>
 
-            <footer className="site-footer">ClubSync · Plan events, assign tasks, track progress.</footer>
+            <footer className="site-footer">SocietySync · Multi-Society Event Management System.</footer>
 
             {dialog && (
                 <Modal
