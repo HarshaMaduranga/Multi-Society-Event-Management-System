@@ -316,18 +316,7 @@ export function TaskItem({ task, onToggle, onDelete }) {
 
 /* ---------- Brand + icons + stepper ---------- */
 export function BrandMark() {
-    return (
-        <svg className="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
-            <defs>
-                <linearGradient id="bm-grad" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0" stopColor="#4f46e5" />
-                    <stop offset="1" stopColor="#14b8a6" />
-                </linearGradient>
-            </defs>
-            <rect width="48" height="48" rx="14" fill="url(#bm-grad)" />
-            <path d="M13 25l7 7 15-16" fill="none" stroke="#fff" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-    );
+    return <img className="brand-mark" src="/logo.png" alt="" aria-hidden="true" />;
 }
 
 const ICON_PATHS = {
@@ -383,7 +372,7 @@ export function SetupScreen() {
             <div className="setup-card">
                 <BrandMark />
                 <h1>
-                    Club<span>Sync</span> needs a database
+                    Society<span>Sync</span> needs a database
                 </h1>
                 <p>The app is not connected to Supabase yet. It only takes a few minutes:</p>
                 <ol>

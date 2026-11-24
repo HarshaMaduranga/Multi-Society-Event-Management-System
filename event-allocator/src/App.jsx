@@ -70,10 +70,10 @@ async function attempt(fn) {
 
 export default function App() {
     // No .env file yet -> explain how to connect the database instead of showing a broken app
-    return api.isConfigured ? <ClubSyncApp /> : <SetupScreen />;
+    return api.isConfigured ? <SocietySyncApp /> : <SetupScreen />;
 }
 
-function ClubSyncApp() {
+function SocietySyncApp() {
     const [db, setDb] = useState(() => api.buildTree(EMPTY_SNAPSHOT));
     const [dbStatus, setDbStatus] = useState('loading'); // 'loading' | 'ready' | 'error'
     const [dbError, setDbError] = useState('');
@@ -278,7 +278,7 @@ function ClubSyncApp() {
 
     // page title, scroll to top and focus the heading on every view change
     useEffect(() => {
-        document.title = `${currentEntry.name} · ClubSync`;
+        document.title = `${currentEntry.name} · SocietySync`;
         window.scrollTo({ top: 0 });
         document.querySelector('[data-view-heading]')?.focus({ preventScroll: true });
     }, [currentEntry.name, currentViewId, nav.pos]);
@@ -1637,13 +1637,13 @@ function ClubSyncApp() {
 
             <header className="main-header-wrapper">
                 <div className="main-header">
-                    <button type="button" className="logo-btn" onClick={goHome} aria-label="ClubSync – go to home page">
+                    <button type="button" className="logo-btn" onClick={goHome} aria-label="SocietySync – go to home page">
                         <BrandMark />
                         <div className="brand-text">
                             <h1>
-                                Club<span>Sync</span>
+                                Society<span>Sync</span>
                             </h1>
-                            <p>Club events &amp; tasks, organised</p>
+                            <p>One platform. Every society. Every event.</p>
                         </div>
                     </button>
                 </div>
@@ -1691,7 +1691,7 @@ function ClubSyncApp() {
             </main>
 
             <footer className="site-footer">
-                ClubSync · Plan events, assign tasks, track progress.
+                SocietySync · Plan events, assign tasks, track progress.
                 {currentViewId === 'view-home' && (
                     <>
                         {' · '}

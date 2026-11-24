@@ -1,4 +1,4 @@
-# ClubSync
+# SocietySync
 
 Plan club events, assign tasks and track progress.
 React + Vite on the front, Supabase (PostgreSQL) as the database.

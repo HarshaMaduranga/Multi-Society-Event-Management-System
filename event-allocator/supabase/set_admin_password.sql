@@ -13,7 +13,7 @@
 
 do $$
 declare
-    new_password text := $pw$12345678#$pw$;
+    new_password text := $pw$CHANGE-THIS-PASSWORD$pw$;
 begin
     if new_password = 'CHANGE-THIS-PASSWORD' or length(new_password) < 8 then
         raise exception 'Please put your own password (at least 8 characters) in the new_password line, then run again.';
