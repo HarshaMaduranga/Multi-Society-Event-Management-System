@@ -649,3 +649,40 @@ button.action-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .setup-card h1 span { color: var(--primary); }
 .setup-card ol { padding-left: 20px; line-height: 1.8; }
 .setup-card code { background: var(--primary-soft); padding: 2px 6px; border-radius: 6px; font-size: 13px; }
+
+/* ---------------- site admin: societies ---------------- */
+.footer-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
+.footer-link:hover { color: var(--primary); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.field-label { font-size: 12px; font-weight: 700; color: #334155; }
+button.action-btn.small { padding: 6px 12px; font-size: 13px; margin: 0; }
+
+.logo-fallback {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    border-radius: 50%; background: var(--primary-soft); color: var(--primary-600);
+    font-weight: 800; letter-spacing: 0.5px;
+}
+.club-card-img.logo-fallback { width: 84px; height: 84px; font-size: 28px; }
+.club-banner-logo.logo-fallback { width: 56px; height: 56px; font-size: 20px; }
+
+.admin-form {
+    background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 14px;
+    box-shadow: var(--shadow-sm); padding: 20px; max-width: 520px; margin: 0 auto 24px; text-align: left;
+}
+.admin-form h3 { margin: 0 0 14px; }
+.admin-form-actions { display: flex; gap: 10px; }
+.admin-form-actions .action-btn { margin: 0; }
+.logo-picker { display: flex; align-items: center; gap: 14px; }
+.logo-picker-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.logo-preview { width: 64px; height: 64px; border-radius: 50%; object-fit: contain; border: 1px solid var(--border); background: #fff; }
+.logo-preview.logo-fallback { font-size: 22px; }
+
+.society-list { list-style: none; margin: 0 auto; padding: 0; max-width: 760px; display: grid; gap: 10px; }
+.society-row {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+}
+.society-row-logo { width: 48px; height: 48px; border-radius: 50%; object-fit: contain; border: 1px solid var(--border); background: #fff; }
+.society-row-logo.logo-fallback { font-size: 17px; border: 0; }
+.society-row-info { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 2px; }
+.society-row-actions { display: flex; gap: 8px; flex-wrap: wrap; }

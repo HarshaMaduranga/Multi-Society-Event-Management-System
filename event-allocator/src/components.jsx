@@ -407,3 +407,20 @@ export function SetupScreen() {
         </main>
     );
 }
+
+/* Society logo. Falls back to a coloured circle with the first letters when there is no picture. */
+export function SocietyLogo({ name, src, className = '' }) {
+    if (src) return <img src={src} alt="" className={className} />;
+    const letters = name
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w[0])
+        .join('')
+        .toUpperCase();
+    return (
+        <span className={`${className} logo-fallback`} aria-hidden="true">
+            {letters || '?'}
+        </span>
+    );
+}

@@ -1,14 +1,5 @@
 // Shared constants + pure helper functions (no React in here)
 
-export const clubsDataMap = {
-    ICTS: { name: 'ICTS Society', image: 'icts.jpeg' },
-    Adventure: { name: 'Adventure Club', image: 'adventure.jpeg' },
-    IEEE: { name: 'IEEE Student Branch', image: 'ieee.jpeg' },
-    Gavel: { name: 'Gavel Club', image: 'gavel.jpeg' },
-    Leo: { name: 'Leo Club', image: 'leo.jpeg' },
-    CSDS: { name: 'CSDS Society', image: 'csds.jpeg' },
-};
-
 /* ---------- Dates ---------- */
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -132,3 +123,13 @@ export const HOW_IT_WORKS = [
     { title: 'Log in', text: 'Fill one short form: club, event, crew and your name, then your password.' },
     { title: 'Get things done', text: 'See your tasks, deadlines and progress. Tick tasks off as you finish them.' },
 ];
+
+// The site admin is not one of the role cards on the home page (a small link in the footer opens it)
+export const ADMIN_ROLE = {
+    id: 'admin',
+    title: 'Site admin',
+    hint: 'Only for the person who manages the list of societies. Enter the site admin password.',
+};
+
+// "Rotaract Club of USJ" -> "RotaractClubofUSJ" (letters and numbers only, max 20): a starting point for the short key
+export const suggestKey = (name) => name.replace(/[^A-Za-z0-9]/g, '').slice(0, 20);

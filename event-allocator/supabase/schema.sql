@@ -14,6 +14,9 @@
 --     that person is allowed to do.
 --   * Task descriptions are only returned to the people who may see them:
 --     the assignee, the crew head of that crew, and the Event Head of the event.
+--   * Societies (clubs) are managed by the SITE ADMIN, who logs in on the website.
+--     The admin password is NOT set from the website: you set it yourself in the
+--     SQL Editor with supabase/set_admin_password.sql, so nobody can claim it first.
 -- =====================================================================
 
 create extension if not exists pgcrypto with schema extensions;
@@ -83,13 +86,50 @@ create index if not exists tasks_member_idx on public.tasks (member_id);
 -- Logged-in people. The website keeps the token in memory only.
 create table if not exists public.sessions (
     token      uuid primary key default gen_random_uuid(),
-    role       text not null check (role in ('exco', 'project_head', 'head', 'member')),
+    role       text not null check (role in ('admin', 'exco', 'project_head', 'head', 'member')),
     club       text not null,
     event_id   uuid,
     crew_id    uuid,
     member_id  uuid,
     created_at timestamptz not null default now(),
     expires_at timestamptz not null default now() + interval '12 hours'
+);
+
+-- Upgrading an existing database: let sessions have the 'admin' role
+alter table public.sessions drop constraint if exists sessions_role_check;
+alter table public.sessions add constraint sessions_role_check
+    check (role in ('admin', 'exco', 'project_head', 'head', 'member'));
+
+-- The societies / clubs shown on the website (managed by the site admin).
+-- "key" is the short code stored on events (ICTS, IEEE ...) and can not change later.
+-- image_url is either a path of a file in the website's public folder (the first six)
+-- or a small image stored directly as a data: URL (logos uploaded by the admin).
+create table if not exists public.societies (
+    key        text primary key check (key ~ '^[A-Za-z0-9]{2,20}$'),
+    name       text not null check (length(trim(name)) between 2 and 60),
+    image_url  text check (image_url is null or length(image_url) <= 200000),
+    sort_order int  not null default 0,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+create unique index if not exists societies_key_lower_uq  on public.societies (lower(key));
+create unique index if not exists societies_name_lower_uq on public.societies (lower(name));
+
+insert into public.societies (key, name, image_url, sort_order) values
+    ('ICTS',      'ICTS Society',        'icts.jpeg',      1),
+    ('Adventure', 'Adventure Club',      'adventure.jpeg', 2),
+    ('IEEE',      'IEEE Student Branch', 'ieee.jpeg',      3),
+    ('Gavel',     'Gavel Club',          'gavel.jpeg',     4),
+    ('Leo',       'Leo Club',            'leo.jpeg',       5),
+    ('CSDS',      'CSDS Society',        'csds.jpeg',      6)
+on conflict do nothing;
+
+-- Exactly one row: the site admin password (set it with supabase/set_admin_password.sql)
+create table if not exists public.site_admin (
+    id              int primary key default 1 check (id = 1),
+    admin_hash      text not null,
+    failed_attempts int  not null default 0,
+    locked_until    timestamptz
 );
 
 -- Lock everything down: no direct access from the browser
@@ -99,9 +139,12 @@ alter table public.crews         enable row level security;
 alter table public.members       enable row level security;
 alter table public.tasks         enable row level security;
 alter table public.sessions      enable row level security;
+alter table public.societies     enable row level security;
+alter table public.site_admin    enable row level security;
 
 revoke all on public.club_settings, public.events, public.crews,
-              public.members, public.tasks, public.sessions from anon, authenticated;
+              public.members, public.tasks, public.sessions,
+              public.societies, public.site_admin from anon, authenticated;
 
 -- ---------------------------------------------------------------------
 -- PRIVATE HELPERS (not callable from the website)
@@ -166,6 +209,11 @@ begin
     end if;
 
     return jsonb_build_object(
+        'societies', coalesce((
+            select jsonb_agg(jsonb_build_object(
+                'key', key, 'name', name, 'hasImage', image_url is not null, 'updatedAt', updated_at)
+                order by sort_order, created_at, key)
+            from public.societies), '[]'::jsonb),
         'settings', coalesce((
             select jsonb_agg(jsonb_build_object('club', club, 'hasExcoPassword', exco_hash is not null))
             from public.club_settings), '[]'::jsonb),
@@ -205,7 +253,7 @@ begin
     perform private.cleanup_sessions();
     select * into st from public.club_settings where club = p_club;
     if not found or st.exco_hash is null then
-        return jsonb_build_object('ok', false, 'code', 'NO_PASSWORD', 'error', 'No ExCo password exists for this club yet.');
+        return jsonb_build_object('ok', false, 'code', 'NO_PASSWORD', 'error', 'ExCo access for this society has not been set up yet. Please ask the site admin.');
     end if;
     if st.locked_until is not null and st.locked_until > now() then
         return private.fail('Too many wrong attempts. Please try again in a few minutes.');
@@ -225,22 +273,12 @@ begin
 end $$;
 
 -- First-time setup: only works while the club has no ExCo password yet
+-- Disabled on purpose: if anybody could create the ExCo password, the first visitor could take over a
+-- society. The site admin now sets ExCo passwords (add_society / set_exco_password).
 create or replace function public.exco_setup(p_club text, p_password text)
 returns jsonb language plpgsql security definer set search_path = public, extensions as $$
-declare tok uuid; done_row text;
 begin
-    perform private.cleanup_sessions();
-    perform private.check_password(p_password);
-    insert into public.club_settings (club, exco_hash)
-    values (p_club, crypt(p_password, gen_salt('bf')))
-    on conflict (club) do update set exco_hash = excluded.exco_hash
-        where public.club_settings.exco_hash is null
-    returning club into done_row;
-    if done_row is null then
-        return private.fail('An ExCo password already exists for this club. Please log in instead.');
-    end if;
-    insert into public.sessions (role, club) values ('exco', p_club) returning token into tok;
-    return jsonb_build_object('ok', true, 'token', tok);
+    return private.fail('ExCo access is set up by the site admin. Please ask the site admin for the ExCo password.');
 end $$;
 
 create or replace function public.event_head_login(p_event_id uuid, p_username text, p_password text)
@@ -507,5 +545,156 @@ begin
         delete from public.tasks where id = p_task_id and member_id is not null and crew_id = s.crew_id;
     end if;
     if not found then raise exception 'You cannot delete this task.'; end if;
+    return jsonb_build_object('ok', true);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- LOGOS: fetched separately (they are big) and only when something changed
+-- ---------------------------------------------------------------------
+
+create or replace function public.get_society_logos()
+returns jsonb language sql security definer stable set search_path = public, extensions as $$
+    select coalesce(jsonb_object_agg(key, image_url) filter (where image_url is not null), '{}'::jsonb)
+    from public.societies
+$$;
+
+-- ---------------------------------------------------------------------
+-- SITE ADMIN: manages the societies
+-- ---------------------------------------------------------------------
+
+create or replace function private.check_image(p_image text)
+returns void language plpgsql immutable as $$
+begin
+    if p_image is null or p_image = '' then return; end if;
+    if length(p_image) > 150000 then
+        raise exception 'The logo image is too large. Please choose a smaller picture.';
+    end if;
+    if p_image !~ '^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$' then
+        raise exception 'The logo must be a PNG, JPEG or WebP image.';
+    end if;
+end $$;
+
+create or replace function public.admin_login(p_password text)
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare a public.site_admin; tok uuid; n int;
+begin
+    perform private.cleanup_sessions();
+    select * into a from public.site_admin where id = 1;
+    if not found then
+        return jsonb_build_object('ok', false, 'code', 'NOT_SET_UP',
+            'error', 'The site admin password has not been set up yet. Run supabase/set_admin_password.sql in the Supabase SQL editor.');
+    end if;
+    if a.locked_until is not null and a.locked_until > now() then
+        return private.fail('Too many wrong attempts. Please try again in a few minutes.');
+    end if;
+    if a.admin_hash = crypt(coalesce(p_password, ''), a.admin_hash) then
+        update public.site_admin set failed_attempts = 0, locked_until = null where id = 1;
+        insert into public.sessions (role, club) values ('admin', '') returning token into tok;
+        return jsonb_build_object('ok', true, 'token', tok);
+    end if;
+    n := a.failed_attempts + 1;
+    if n >= 5 then
+        update public.site_admin set failed_attempts = 0, locked_until = now() + interval '10 minutes' where id = 1;
+        return private.fail('Too many wrong attempts. Admin login is locked for 10 minutes.');
+    end if;
+    update public.site_admin set failed_attempts = n where id = 1;
+    return private.fail('Incorrect admin password.');
+end $$;
+
+drop function if exists public.add_society(uuid, text, text, text);
+create or replace function public.add_society(p_token uuid, p_key text, p_name text, p_image text, p_exco_password text default null)
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare s public.sessions; k text := trim(coalesce(p_key, '')); nm text := trim(coalesce(p_name, ''));
+begin
+    s := private.require_session(p_token, array['admin']);
+    if k !~ '^[A-Za-z0-9]{2,20}$' then
+        raise exception 'The short key must be 2 to 20 letters or numbers, with no spaces.';
+    end if;
+    if length(nm) < 2 or length(nm) > 60 then
+        raise exception 'The society name must be 2 to 60 characters long.';
+    end if;
+    perform private.check_image(p_image);
+    if p_exco_password is not null then perform private.check_password(p_exco_password); end if;
+    if exists (select 1 from public.societies where lower(key) = lower(k)) then
+        raise exception 'A society with the key "%" already exists.', k;
+    end if;
+    if exists (select 1 from public.societies where lower(name) = lower(nm)) then
+        raise exception 'A society named "%" already exists.', nm;
+    end if;
+    insert into public.societies (key, name, image_url, sort_order)
+    values (k, nm, nullif(p_image, ''), coalesce((select max(sort_order) from public.societies), 0) + 1);
+    if p_exco_password is not null then
+        insert into public.club_settings (club, exco_hash) values (k, crypt(p_exco_password, gen_salt('bf')))
+        on conflict (club) do update set exco_hash = excluded.exco_hash, failed_attempts = 0, locked_until = null;
+    end if;
+    return jsonb_build_object('ok', true, 'key', k);
+end $$;
+
+-- p_image: null = keep the current logo, '' = remove it, otherwise the new logo
+create or replace function public.update_society(p_token uuid, p_key text, p_name text, p_image text)
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare s public.sessions; nm text := trim(coalesce(p_name, ''));
+begin
+    s := private.require_session(p_token, array['admin']);
+    if length(nm) < 2 or length(nm) > 60 then
+        raise exception 'The society name must be 2 to 60 characters long.';
+    end if;
+    perform private.check_image(p_image);
+    if exists (select 1 from public.societies where lower(name) = lower(nm) and key <> p_key) then
+        raise exception 'A society named "%" already exists.', nm;
+    end if;
+    update public.societies
+       set name = nm,
+           image_url = case when p_image is null then image_url else nullif(p_image, '') end,
+           updated_at = now()
+     where key = p_key;
+    if not found then raise exception 'That society was not found.'; end if;
+    return jsonb_build_object('ok', true);
+end $$;
+
+-- Deletes the society AND all its events, crews, members and tasks
+create or replace function public.delete_society(p_token uuid, p_key text)
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare s public.sessions; removed int;
+begin
+    s := private.require_session(p_token, array['admin']);
+    if not exists (select 1 from public.societies where key = p_key) then
+        raise exception 'That society was not found.';
+    end if;
+    delete from public.events where club = p_key;
+    get diagnostics removed = row_count;
+    delete from public.club_settings where club = p_key;
+    delete from public.sessions where club = p_key;
+    delete from public.societies where key = p_key;
+    return jsonb_build_object('ok', true, 'eventsRemoved', removed);
+end $$;
+
+-- For an ExCo who forgot the password: clears it so a new one can be created.
+-- Sets (or changes) a society's ExCo password. Only the site admin can do this; the current ExCo is logged out.
+create or replace function public.set_exco_password(p_token uuid, p_key text, p_password text)
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare s public.sessions;
+begin
+    s := private.require_session(p_token, array['admin']);
+    perform private.check_password(p_password);
+    if not exists (select 1 from public.societies where key = p_key) then
+        raise exception 'That society was not found.';
+    end if;
+    insert into public.club_settings (club, exco_hash) values (p_key, crypt(p_password, gen_salt('bf')))
+    on conflict (club) do update set exco_hash = excluded.exco_hash, failed_attempts = 0, locked_until = null;
+    delete from public.sessions where role = 'exco' and club = p_key;
+    return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.reset_exco_password(p_token uuid, p_key text)
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare s public.sessions;
+begin
+    s := private.require_session(p_token, array['admin']);
+    if not exists (select 1 from public.societies where key = p_key) then
+        raise exception 'That society was not found.';
+    end if;
+    update public.club_settings set exco_hash = null, failed_attempts = 0, locked_until = null where club = p_key;
+    delete from public.sessions where role = 'exco' and club = p_key;
     return jsonb_build_object('ok', true);
 end $$;

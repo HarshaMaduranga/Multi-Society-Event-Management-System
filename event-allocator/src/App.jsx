@@ -10,6 +10,7 @@ import {
     PasswordField,
     ProgressBar,
     SetupScreen,
+    SocietyLogo,
     StatTiles,
     StatusChip,
     Stepper,
@@ -17,11 +18,12 @@ import {
     TaskItem,
     ToastStack,
 } from './components.jsx';
+import { fileToLogoDataUrl } from './image.js';
 import {
+    ADMIN_ROLE,
     HOW_IT_WORKS,
     ROLES,
     accountStatus,
-    clubsDataMap,
     crewStats,
     eventStats,
     filterTasks,
@@ -29,6 +31,7 @@ import {
     personStats,
     resolveOwner,
     sortTasks,
+    suggestKey,
     todayStr,
 } from './utils.js';
 
@@ -48,7 +51,9 @@ const EMPTY_LOGIN = { club: '', event: '', crew: '', member: '', user: '', pass:
 
 const HOME_ENTRY = { viewId: 'view-home', name: 'Home', context: EMPTY_CONTEXT };
 
-const EMPTY_SNAPSHOT = { settings: [], events: [], crews: [], members: [], tasks: [] };
+const EMPTY_ADMIN_FORM = { mode: null, key: '', name: '', exco: '', image: null, keyTouched: false, error: '', busy: false };
+
+const EMPTY_SNAPSHOT = { societies: [], settings: [], events: [], crews: [], members: [], tasks: [] };
 
 const REFRESH_EVERY_MS = 15000;
 
@@ -86,12 +91,16 @@ function ClubSyncApp() {
     const [login, setLogin] = useState(EMPTY_LOGIN);
     const [loginError, setLoginError] = useState('');
     const [loginBusy, setLoginBusy] = useState(false);
+    const [societies, setSocieties] = useState([]); // [{key, name, hasImage, updatedAt}]
+    const [logos, setLogos] = useState({}); // { key: image } – loaded separately, only when a society changed
+    const [adminForm, setAdminForm] = useState(EMPTY_ADMIN_FORM);
 
     const navRef = useRef(nav);
     const dbRef = useRef(db);
     const dialogSeq = useRef(0);
     const toastSeq = useRef(0);
     const refreshSeq = useRef(0);
+    const logosSig = useRef('');
     const descRef = useRef(null);
 
     const ctx = nav.stack[nav.pos].context;
@@ -154,7 +163,7 @@ function ClubSyncApp() {
         const cur = navRef.current;
         const sessionToken = cur.stack[cur.pos].context.token ?? null;
         try {
-            const { tree, me } = await api.fetchSnapshot(sessionToken);
+            const { tree, societies: list, me } = await api.fetchSnapshot(sessionToken);
             if (seq !== refreshSeq.current) return; // a newer request already answered
             if (sessionToken && !me) {
                 showToast('Your session has expired. Please log in again.', 'info');
@@ -162,8 +171,22 @@ function ClubSyncApp() {
                 return;
             }
             setDb(tree);
+            setSocieties(list);
             setDbStatus('ready');
             setDbError('');
+            // logos are big, so they are only downloaded again when a society was added / changed
+            const sig = list.map((s) => `${s.key}:${s.updatedAt}`).join('|');
+            if (sig !== logosSig.current) {
+                logosSig.current = sig;
+                api.fetchLogos().then(
+                    (l) => {
+                        if (logosSig.current === sig) setLogos(l ?? {});
+                    },
+                    () => {
+                        if (logosSig.current === sig) logosSig.current = ''; // try again on the next refresh
+                    },
+                );
+            }
         } catch (e) {
             if (seq !== refreshSeq.current) return;
             setDbError(e.message);
@@ -197,6 +220,7 @@ function ClubSyncApp() {
         setEventSearch('');
         setLogin(EMPTY_LOGIN);
         setLoginError('');
+        setAdminForm(EMPTY_ADMIN_FORM);
         setDialog(null);
     }, []);
 
@@ -254,22 +278,26 @@ function ClubSyncApp() {
 
     // page title, scroll to top and focus the heading on every view change
     useEffect(() => {
-        document.title = `${currentEntry.name} · SocietySync`;
+        document.title = `${currentEntry.name} · ClubSync`;
         window.scrollTo({ top: 0 });
         document.querySelector('[data-view-heading]')?.focus({ preventScroll: true });
     }, [currentEntry.name, currentViewId, nav.pos]);
 
     /* ---------------- who is logged in ---------------- */
+    const societyName = (key) => societies.find((s) => s.key === key)?.name ?? key;
     const loggedInLabel = (() => {
+        if (ctx.userType === 'admin') return 'Site admin';
         if (ctx.userType === 'project_head') return 'Event Head';
         if (ctx.userType === 'head' && crewData) return crewData.head.name;
         if (ctx.userType === 'member' && crewData) return crewData.members[userIndex]?.name;
-        if (ctx.isExCo && club) return `${clubsDataMap[club].name} ExCo`;
+        if (ctx.isExCo && club) return `${societyName(club)} ExCo`;
         return null;
     })();
 
     const logout = () => {
-        if (ctx.userType) {
+        if (ctx.userType === 'admin') {
+            goHome(); // back to the start page; this also ends the admin session
+        } else if (ctx.userType) {
             goBack(); // leaving the dashboard also ends the session in the database
         } else if (ctx.isExCo) {
             if (token) api.logoutSession(token).catch(() => {});
@@ -279,7 +307,7 @@ function ClubSyncApp() {
     };
 
     /* ---------------- selections ---------------- */
-    const selectClub = (key) => navigateTo('view-events', clubsDataMap[key].name, { club: key, event: null, crew: null });
+    const selectClub = (key) => navigateTo('view-events', societyName(key), { club: key, event: null, crew: null });
     const selectEvent = (evt) => navigateTo('view-crews', evt, { event: evt, crew: null, isExCo: false, token: null });
     const selectCrew = (c) => navigateTo('view-members', `${c} Crew`, { crew: c });
 
@@ -295,48 +323,26 @@ function ClubSyncApp() {
 
     /* ---------------- ExCo ---------------- */
     const openExCoLogin = () => {
-        const clubName = clubsDataMap[club].name;
-        if (!dbRef.current[club].hasExcoPassword) {
-            openDialog({
-                title: 'ExCo first-time setup',
-                message: `Create a password to protect ExCo access for ${clubName}.`,
-                fields: [
-                    { name: 'pass', label: 'New ExCo password', type: 'password', required: true, autoComplete: 'new-password', hint: 'At least 4 characters.' },
-                    { name: 'confirm', label: 'Confirm password', type: 'password', required: true, autoComplete: 'new-password' },
-                ],
-                submitLabel: 'Save & log in',
-                showCancel: true,
-                onSubmit: async (v) => {
-                    if (v.pass.length < 4) return 'Password must be at least 4 characters.';
-                    if (v.pass !== v.confirm) return 'The two passwords do not match.';
-                    const [res, err] = await attempt(() => api.excoSetup(club, v.pass));
-                    if (err) return err;
-                    if (!res.ok) {
-                        refresh();
-                        return res.error;
-                    }
-                    updateContext({ isExCo: true, token: res.token });
-                    showToast('ExCo password saved. You are now logged in.');
-                    return undefined;
-                },
-            });
-        } else {
-            openDialog({
-                title: 'ExCo login',
-                message: `Enter the ExCo password for ${clubName}.`,
-                fields: [{ name: 'pass', label: 'ExCo password', type: 'password', required: true }],
-                submitLabel: 'Log in',
-                showCancel: true,
-                onSubmit: async (v) => {
-                    const [res, err] = await attempt(() => api.excoLogin(club, v.pass));
-                    if (err) return err;
-                    if (!res.ok) return res.error;
-                    updateContext({ isExCo: true, token: res.token });
-                    showToast('Logged in as ExCo.');
-                    return undefined;
-                },
-            });
+        const clubName = societyName(club);
+        if (!dbRef.current[club]?.hasExcoPassword) {
+            showMessage('ExCo access is not set up', `The site admin has not given ${clubName} an ExCo password yet. Please ask the site admin.`);
+            return;
         }
+        openDialog({
+            title: 'ExCo login',
+            message: `Enter the ExCo password for ${clubName}. (It is given by the site admin.)`,
+            fields: [{ name: 'pass', label: 'ExCo password', type: 'password', required: true }],
+            submitLabel: 'Log in',
+            showCancel: true,
+            onSubmit: async (v) => {
+                const [res, err] = await attempt(() => api.excoLogin(club, v.pass));
+                if (err) return err;
+                if (!res.ok) return res.error;
+                updateContext({ isExCo: true, token: res.token });
+                showToast('Logged in as ExCo.');
+                return undefined;
+            },
+        });
     };
 
     const openCreateProject = () => {
@@ -416,26 +422,34 @@ function ClubSyncApp() {
         const tree = dbRef.current;
         const fail = (msg) => setLoginError(msg);
 
+        if (id === 'admin') {
+            if (!f.pass) return fail('Please enter the site admin password.');
+            setLoginBusy(true);
+            const [res, err] = await attempt(() => api.adminLogin(f.pass));
+            setLoginBusy(false);
+            if (err) return fail(err);
+            if (!res.ok) return fail(res.error);
+            showToast('Logged in as site admin.');
+            navigateTo('view-admin', 'Societies', { club: null, event: null, crew: null, userType: 'admin', memberId: null, isEventHeadLoggedIn: false, isExCo: false, token: res.token });
+            return;
+        }
+
         if (!f.club) return fail('Please choose your club.');
+        if (!tree[f.club]) return fail('This society no longer exists. Please choose again.');
 
         if (id === 'exco') {
-            const firstTime = !tree[f.club].hasExcoPassword;
-            if (firstTime) {
-                if (f.pass.length < 4) return fail('Password must be at least 4 characters.');
-                if (f.pass !== f.confirm) return fail('The two passwords do not match.');
-            } else if (!f.pass) {
-                return fail('Please enter the ExCo password.');
-            }
+            if (!tree[f.club].hasExcoPassword) return fail('The site admin has not set an ExCo password for this society yet. Please ask the site admin.');
+            if (!f.pass) return fail('Please enter the ExCo password.');
             setLoginBusy(true);
-            const [res, err] = await attempt(() => (firstTime ? api.excoSetup(f.club, f.pass) : api.excoLogin(f.club, f.pass)));
+            const [res, err] = await attempt(() => api.excoLogin(f.club, f.pass));
             setLoginBusy(false);
             if (err) return fail(err);
             if (!res.ok) {
                 refresh();
                 return fail(res.error);
             }
-            showToast(firstTime ? 'ExCo password created. Welcome!' : 'Logged in as ExCo.');
-            navigateTo('view-events', clubsDataMap[f.club].name, {
+            showToast('Logged in as ExCo.');
+            navigateTo('view-events', societyName(f.club), {
                 club: f.club,
                 event: null,
                 crew: null,
@@ -862,14 +876,15 @@ function ClubSyncApp() {
                 <h3 className="section-title center">Just looking around?</h3>
                 <p className="page-hint">Open a club to see its events and progress without logging in.</p>
                 <div className="grid">
-                    {Object.keys(clubsDataMap).map((key) => {
-                        const info = clubsDataMap[key];
-                        const count = Object.keys(db[key].events).length;
+                    {societies.length === 0 && <p className="page-hint">No societies have been added yet. The site admin can add them from the link at the bottom of the page.</p>}
+                    {societies.map((s) => {
+                        const key = s.key;
+                        const count = Object.keys(db[key]?.events ?? {}).length;
                         return (
                             <button key={key} type="button" className="card" onClick={() => selectClub(key)}>
                                 <div className="club-card-content">
-                                    <img src={info.image} alt="" className="club-card-img" />
-                                    <h3>{info.name}</h3>
+                                    <SocietyLogo name={s.name} src={logos[key]} className="club-card-img" />
+                                    <h3>{s.name}</h3>
                                     <span className="card-meta">{count === 0 ? 'No events yet' : plural(count, 'event')}</span>
                                 </div>
                             </button>
@@ -881,16 +896,16 @@ function ClubSyncApp() {
     );
 
     const renderLogin = () => {
-        const role = ROLES.find((r) => r.id === ctx.role) ?? ROLES[0];
+        const role = ctx.role === 'admin' ? ADMIN_ROLE : (ROLES.find((r) => r.id === ctx.role) ?? ROLES[0]);
         const id = role.id;
         const f = login;
         const clubDb = f.club ? db[f.club] : null;
         const eventNames = clubDb ? Object.keys(clubDb.events) : [];
         const ev = clubDb && f.event ? clubDb.events[f.event] : null;
         const crewObj = ev && f.crew ? ev.crews[f.crew] : null;
-        const needsEvent = id !== 'exco';
+        const needsEvent = id !== 'exco' && id !== 'admin';
         const needsCrew = id === 'head' || id === 'member';
-        const firstTimeExco = id === 'exco' && !!clubDb && !clubDb.hasExcoPassword;
+        const excoNotSetUp = id === 'exco' && !!clubDb && !clubDb.hasExcoPassword;
         const onChange = (name) => (e) => setLoginField(name, e.target.value);
 
         return (
@@ -899,17 +914,19 @@ function ClubSyncApp() {
                     <Stepper steps={['Choose role', 'Enter details', 'Open dashboard']} current={1} />
                     {heading(`Log in as ${role.title}`, role.hint)}
                     <form onSubmit={submitLogin} noValidate>
+                        {id !== 'admin' && (
                         <div className="field">
                             <label htmlFor="lg-club">Club</label>
                             <select id="lg-club" value={f.club} onChange={onChange('club')}>
                                 <option value="">Select your club…</option>
-                                {Object.keys(clubsDataMap).map((k) => (
-                                    <option key={k} value={k}>
-                                        {clubsDataMap[k].name}
+                                {societies.map((s) => (
+                                    <option key={s.key} value={s.key}>
+                                        {s.name}
                                     </option>
                                 ))}
                             </select>
                         </div>
+                        )}
 
                         {needsEvent && (
                             <div className="field">
@@ -965,17 +982,15 @@ function ClubSyncApp() {
                             </div>
                         )}
 
-                        {firstTimeExco && <p className="info-line">No ExCo password exists for this club yet. Create one now to continue.</p>}
+                        {excoNotSetUp && <p className="info-line">The site admin has not set an ExCo password for this society yet. Please ask the site admin.</p>}
 
                         <PasswordField
                             id="lg-pass"
-                            label={firstTimeExco ? 'Create ExCo password' : 'Password'}
+                            label={id === 'exco' ? 'ExCo password (from the site admin)' : 'Password'}
                             value={f.pass}
                             onChange={onChange('pass')}
-                            autoComplete={firstTimeExco ? 'new-password' : 'off'}
-                            hint={firstTimeExco ? 'At least 4 characters.' : undefined}
+                            autoComplete="off"
                         />
-                        {firstTimeExco && <PasswordField id="lg-confirm" label="Confirm password" value={f.confirm} onChange={onChange('confirm')} autoComplete="new-password" />}
 
                         {loginError && (
                             <div className="form-error" role="alert" key={loginError}>
@@ -984,7 +999,7 @@ function ClubSyncApp() {
                         )}
 
                         <button type="submit" className="action-btn" disabled={loginBusy}>
-                            {loginBusy ? 'Please wait…' : firstTimeExco ? 'Create password & log in' : 'Log in'}
+                            {loginBusy ? 'Please wait…' : 'Log in'}
                         </button>
                     </form>
                     <p className="login-help">
@@ -999,6 +1014,207 @@ function ClubSyncApp() {
         );
     };
 
+
+    /* ---------------- site admin: manage societies ---------------- */
+    const startAdmin = () => navigateTo('view-login', 'Log in · Site admin', { role: 'admin' });
+
+    const openAddSociety = () => setAdminForm({ ...EMPTY_ADMIN_FORM, mode: 'add' });
+    const openEditSociety = (s) => setAdminForm({ ...EMPTY_ADMIN_FORM, mode: 'edit', key: s.key, name: s.name });
+    const closeAdminForm = () => setAdminForm(EMPTY_ADMIN_FORM);
+
+    const onAdminName = (value) =>
+        setAdminForm((f) => ({
+            ...f,
+            name: value,
+            key: f.mode === 'add' && !f.keyTouched ? suggestKey(value) : f.key,
+            error: '',
+        }));
+
+    const onLogoPicked = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+            const image = await fileToLogoDataUrl(file);
+            setAdminForm((f) => ({ ...f, image, error: '' }));
+        } catch (err) {
+            setAdminForm((f) => ({ ...f, error: err.message }));
+        }
+    };
+
+    const submitAdminForm = async (e) => {
+        e.preventDefault();
+        const f = adminForm;
+        if (f.busy) return;
+        const name = f.name.trim();
+        const fail = (error) => setAdminForm((x) => ({ ...x, error }));
+        if (name.length < 2) return fail('Please enter the society name (at least 2 letters).');
+        if (f.mode === 'add' && f.exco.length < 4) return fail('Please give the ExCo a password (at least 4 characters).');
+        if (f.mode === 'add' && !/^[A-Za-z0-9]{2,20}$/.test(f.key)) {
+            return fail('The short code must be 2–20 letters or numbers only (no spaces).');
+        }
+        setAdminForm((x) => ({ ...x, busy: true, error: '' }));
+        const [, err] = await attempt(() =>
+            f.mode === 'add' ? api.addSociety(token, f.key, name, f.image, f.exco) : api.updateSociety(token, f.key, name, f.image),
+        );
+        if (err) {
+            setAdminForm((x) => ({ ...x, busy: false, error: err }));
+            return;
+        }
+        await refresh();
+        showToast(f.mode === 'add' ? `${name} was added.` : `${name} was updated.`);
+        setAdminForm(EMPTY_ADMIN_FORM);
+    };
+
+    const removeSociety = (s) => {
+        const events = db[s.key] ? Object.keys(db[s.key].events).length : 0;
+        confirmAction({
+            title: `Delete ${s.name}?`,
+            message: events
+                ? `This also permanently deletes its ${plural(events, 'event')} with all crews, members and tasks, and its ExCo login. This cannot be undone.`
+                : 'This society has no events. This cannot be undone.',
+            confirmLabel: 'Delete society',
+            onConfirm: () => runAction(() => api.deleteSociety(token, s.key), `${s.name} was deleted.`, 'info'),
+        });
+    };
+
+    const removeExcoAccess = (s) =>
+        confirmAction({
+            title: `Remove ExCo access for ${s.name}?`,
+            message: 'The current ExCo will be logged out and can not log in again until you set a new ExCo password.',
+            confirmLabel: 'Remove access',
+            onConfirm: () => runAction(() => api.resetExcoPassword(token, s.key), 'ExCo access was removed.'),
+        });
+
+    const setExco = (s) =>
+        openDialog({
+            title: db[s.key]?.hasExcoPassword ? `Change ExCo password for ${s.name}` : `Set ExCo password for ${s.name}`,
+            message: 'Give this password to the ExCo of this society. Anyone logged in as that ExCo is logged out.',
+            fields: [{ name: 'pass', label: 'New ExCo password', type: 'text', required: true, autoComplete: 'off', hint: 'At least 4 characters.' }],
+            submitLabel: 'Save password',
+            showCancel: true,
+            onSubmit: async (v) => {
+                if (v.pass.length < 4) return 'Password must be at least 4 characters.';
+                return runAction(() => api.setExcoPassword(token, s.key, v.pass), 'ExCo password saved.');
+            },
+        });
+
+    const renderAdmin = () => {
+        const f = adminForm;
+        const editing = f.mode === 'edit';
+        const previewSrc = typeof f.image === 'string' && f.image ? f.image : f.image === null && editing ? logos[f.key] : '';
+        return (
+            <div className="view">
+                {heading('Societies', 'Add, edit or remove the societies that appear on the home page.')}
+
+                {f.mode ? (
+                    <form className="admin-form" onSubmit={submitAdminForm} noValidate>
+                        <h3>{editing ? 'Edit society' : 'Add a new society'}</h3>
+                        <div className="field">
+                            <label htmlFor="ad-name">Society name</label>
+                            <input id="ad-name" type="text" value={f.name} maxLength={60} onChange={(e) => onAdminName(e.target.value)} autoComplete="off" />
+                        </div>
+                        <div className="field">
+                            <label htmlFor="ad-key">Short code</label>
+                            <input
+                                id="ad-key"
+                                type="text"
+                                value={f.key}
+                                maxLength={20}
+                                disabled={editing}
+                                onChange={(e) => setAdminForm((x) => ({ ...x, key: e.target.value.replace(/[^A-Za-z0-9]/g, ''), keyTouched: true, error: '' }))}
+                                autoComplete="off"
+                            />
+                            <small className="field-hint">{editing ? 'The short code can not be changed.' : 'Letters and numbers only, e.g. IEEE. Used internally – can not be changed later.'}</small>
+                        </div>
+                        {!editing && (
+                            <div className="field">
+                                <label htmlFor="ad-exco">ExCo password</label>
+                                <input id="ad-exco" type="text" value={f.exco} onChange={(e) => setAdminForm((x) => ({ ...x, exco: e.target.value, error: '' }))} autoComplete="off" />
+                                <small className="field-hint">At least 4 characters. Give this to the society's ExCo – they use it to log in and create projects. You can change it later.</small>
+                            </div>
+                        )}
+                        <div className="field">
+                            <span className="field-label">Logo (optional)</span>
+                            <div className="logo-picker">
+                                <SocietyLogo name={f.name || '?'} src={previewSrc} className="logo-preview" />
+                                <div className="logo-picker-actions">
+                                    <button type="button" className="action-btn small secondary" onClick={() => document.getElementById('ad-logo')?.click()}>
+                                        {previewSrc ? 'Change logo' : 'Choose picture'}
+                                    </button>
+                                    <input id="ad-logo" className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" onChange={onLogoPicked} />
+                                    {previewSrc && (
+                                        <button type="button" className="action-btn small secondary" onClick={() => setAdminForm((x) => ({ ...x, image: editing ? '' : null }))}>
+                                            Remove
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                            <small className="field-hint">PNG or JPEG. It is shrunk to a small square automatically.</small>
+                        </div>
+                        {f.error && (
+                            <div className="form-error" role="alert" key={f.error}>
+                                {f.error}
+                            </div>
+                        )}
+                        <div className="admin-form-actions">
+                            <button type="submit" className="action-btn" disabled={f.busy}>
+                                {f.busy ? 'Saving…' : editing ? 'Save changes' : 'Add society'}
+                            </button>
+                            <button type="button" className="action-btn secondary" onClick={closeAdminForm} disabled={f.busy}>
+                                Cancel
+                            </button>
+                        </div>
+                    </form>
+                ) : (
+                    <div className="center-row">
+                        <button type="button" className="action-btn" onClick={openAddSociety}>
+                            + Add society
+                        </button>
+                    </div>
+                )}
+
+                {societies.length === 0 ? (
+                    <p className="page-hint">No societies yet. Add the first one above.</p>
+                ) : (
+                    <ul className="society-list">
+                        {societies.map((s) => {
+                            const d = db[s.key];
+                            const events = d ? Object.keys(d.events).length : 0;
+                            return (
+                                <li key={s.key} className="society-row">
+                                    <SocietyLogo name={s.name} src={logos[s.key]} className="society-row-logo" />
+                                    <div className="society-row-info">
+                                        <strong>{s.name}</strong>
+                                        <span className="card-meta">
+                                            {s.key} · {events === 0 ? 'No events' : plural(events, 'event')} · {d?.hasExcoPassword ? 'ExCo password set' : 'No ExCo password'}
+                                        </span>
+                                    </div>
+                                    <div className="society-row-actions">
+                                        <button type="button" className="action-btn small secondary" onClick={() => openEditSociety(s)}>
+                                            Edit
+                                        </button>
+                                        <button type="button" className="action-btn small secondary" onClick={() => setExco(s)}>
+                                            {d?.hasExcoPassword ? 'Change ExCo password' : 'Set ExCo password'}
+                                        </button>
+                                        {d?.hasExcoPassword && (
+                                            <button type="button" className="action-btn small secondary" onClick={() => removeExcoAccess(s)}>
+                                                Remove ExCo access
+                                            </button>
+                                        )}
+                                        <button type="button" className="action-btn small danger" onClick={() => removeSociety(s)}>
+                                            Delete
+                                        </button>
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
+            </div>
+        );
+    };
+
     const renderEvents = () => {
         const allEvents = Object.keys(clubData.events);
         const query = eventSearch.trim().toLowerCase();
@@ -1006,10 +1222,10 @@ function ClubSyncApp() {
         return (
             <div className="view">
                 <div className="club-header-banner">
-                    <img src={clubsDataMap[club].image} alt="" className="club-banner-logo" />
+                    <SocietyLogo name={societyName(club)} src={logos[club]} className="club-banner-logo" />
                     <div>
                         <h2 tabIndex={-1} data-view-heading style={{ margin: 0 }}>
-                            {clubsDataMap[club].name}
+                            {societyName(club)}
                         </h2>
                         <p className="card-meta" style={{ margin: '4px 0 0', textAlign: 'center' }}>
                             Pick an event to see its progress. ExCo members can log in below to create projects.
@@ -1353,6 +1569,7 @@ function ClubSyncApp() {
     const viewIsValid =
         currentViewId === 'view-home' ||
         currentViewId === 'view-login' ||
+        (currentViewId === 'view-admin' && ctx.userType === 'admin') ||
         (currentViewId === 'view-events' && clubData) ||
         (currentViewId === 'view-crews' && eventData) ||
         (currentViewId === 'view-members' && crewData) ||
@@ -1399,6 +1616,8 @@ function ClubSyncApp() {
                 return renderHome();
             case 'view-login':
                 return renderLogin();
+            case 'view-admin':
+                return renderAdmin();
             case 'view-events':
                 return renderEvents();
             case 'view-crews':
@@ -1418,11 +1637,11 @@ function ClubSyncApp() {
 
             <header className="main-header-wrapper">
                 <div className="main-header">
-                    <button type="button" className="logo-btn" onClick={goHome} aria-label="SocietySync – go to home page">
+                    <button type="button" className="logo-btn" onClick={goHome} aria-label="ClubSync – go to home page">
                         <BrandMark />
                         <div className="brand-text">
                             <h1>
-                                Society<span>Sync</span>
+                                Club<span>Sync</span>
                             </h1>
                             <p>Club events &amp; tasks, organised</p>
                         </div>
@@ -1471,7 +1690,17 @@ function ClubSyncApp() {
                 </div>
             </main>
 
-            <footer className="site-footer">SocietySync · Multi-Society Event Management System.</footer>
+            <footer className="site-footer">
+                ClubSync · Plan events, assign tasks, track progress.
+                {currentViewId === 'view-home' && (
+                    <>
+                        {' · '}
+                        <button type="button" className="footer-link" onClick={startAdmin}>
+                            Site admin
+                        </button>
+                    </>
+                )}
+            </footer>
 
             {dialog && (
                 <Modal
