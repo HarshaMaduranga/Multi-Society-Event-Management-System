@@ -1576,6 +1576,13 @@ function SocietySyncApp() {
         (currentViewId === 'view-tasks' && eventData && (ctx.userType === 'project_head' || (crewData && (ctx.userType === 'head' || userIndex >= 0))));
 
     const renderView = () => {
+        // The public home page contains static content and must not wait for Supabase.
+        // This lets visitors and search crawlers read the landing page even if the
+        // database request is unavailable. Protected/app views still require the DB.
+        if (currentViewId === 'view-home') {
+            return renderHome();
+        }
+
         if (dbStatus === 'loading') {
             return (
                 <div className="view">
