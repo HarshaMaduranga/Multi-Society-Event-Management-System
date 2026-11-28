@@ -827,17 +827,16 @@ function SocietySyncApp() {
 
     const renderHome = () => (
         <div className="view">
-            <section className="hero">
-                <span className="blob b1" />
-                <span className="blob b2" />
-                <span className="blob b3" />
-                <h2 tabIndex={-1} data-view-heading>
-                    Organise club events. Track every task.
-                </h2>
-                <p>Plan events, hand out tasks and see everyone&rsquo;s progress, all in one simple place.</p>
-                <button type="button" className="action-btn" onClick={() => document.getElementById('choose-role')?.scrollIntoView({ behavior: 'smooth' })}>
-                    Get started
-                </button>
+            <section className="hero hero-banner" aria-label="Welcome">
+                <div className="hero-banner-text">
+                    <h2 tabIndex={-1} data-view-heading>
+                        Welcome to SocietySync
+                    </h2>
+                    <p>One platform. Every society. Every event.</p>
+                    <button type="button" className="action-btn" onClick={() => document.getElementById('choose-role')?.scrollIntoView({ behavior: 'smooth' })}>
+                        Get started
+                    </button>
+                </div>
             </section>
 
             <section id="choose-role">
