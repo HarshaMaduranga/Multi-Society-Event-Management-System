@@ -6,7 +6,8 @@
 //  - Only if CHAT_INCLUDE_TASKS=true AND the user is logged in: the task text that
 //    this user's own session is allowed to see (the database filters it, not us).
 
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+// Tried in order; the next one is used when a model is unknown (404) or over its quota (429) or overloaded (503).
+const MODELS = [process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'].filter(Boolean);
 const MAX_MESSAGE = 500;
 const MAX_HISTORY = 6;
 const MAX_CONTEXT_CHARS = 14000;
@@ -122,26 +123,42 @@ export default async function handler(req, res) {
 
     const context = buildContext(snap, { includeTasks: process.env.CHAT_INCLUDE_TASKS === 'true' });
 
-    try {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-            method: 'POST',
-            headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                systemInstruction: { parts: [{ text: `${RULES}\n\n${GUIDE}\n\nDATA:\n${context}` }] },
-                contents: [...cleanHistory(body?.history), { role: 'user', parts: [{ text: message }] }],
-                generationConfig: { maxOutputTokens: 600, temperature: 0.3 },
-            }),
-        });
-        if (!r.ok) {
-            const code = r.status === 429 ? 429 : 503;
-            return res.status(code).json({ error: 'The assistant is busy right now. Please try again in a minute.' });
+    const payload = JSON.stringify({
+        systemInstruction: { parts: [{ text: `${RULES}\n\n${GUIDE}\n\nDATA:\n${context}` }] },
+        contents: [...cleanHistory(body?.history), { role: 'user', parts: [{ text: message }] }],
+        generationConfig: { maxOutputTokens: 800, temperature: 0.3 },
+    });
+
+    let lastStatus = 0;
+    let lastDetail = '';
+    for (const model of MODELS) {
+        try {
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+                method: 'POST',
+                headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+                body: payload,
+            });
+            if (r.ok) {
+                const out = await r.json();
+                const reply = out?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
+                return res.status(200).json({ reply: reply || 'Sorry, I could not answer that. Please try asking differently.' });
+            }
+            lastStatus = r.status;
+            lastDetail = (await r.text().catch(() => '')).slice(0, 300);
+            console.error(`Gemini ${model} failed: ${r.status} ${lastDetail}`); // visible in Vercel -> Logs
+            if (![404, 429, 500, 503].includes(r.status)) break; // key/request problem: other models will not help
+        } catch (err) {
+            lastDetail = String(err);
+            console.error(`Gemini ${model} unreachable: ${err}`);
         }
-        const out = await r.json();
-        const reply = out?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
-        return res.status(200).json({ reply: reply || 'Sorry, I could not answer that. Please try asking differently.' });
-    } catch {
-        return res.status(503).json({ error: 'The assistant is not reachable. Please try again.' });
     }
+
+    const debug = process.env.CHAT_DEBUG === 'true' ? ` [debug: ${lastStatus} ${lastDetail}]` : '';
+    if (lastStatus === 400 || lastStatus === 403) {
+        return res.status(503).json({ error: `The assistant key is not accepted by Google. Please tell the site admin.${debug}` });
+    }
+    if (lastStatus === 429) return res.status(429).json({ error: `The free assistant quota is used up for now. Please try again later.${debug}` });
+    return res.status(503).json({ error: `The assistant is busy right now. Please try again in a minute.${debug}` });
 }
 
 function safeJson(s) {
