@@ -688,12 +688,27 @@ button.action-btn.small { padding: 6px 12px; font-size: 13px; margin: 0; }
 .society-row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* ---------------- front page banner (image + welcome text) ---------------- */
+html, body { overflow-x: clip; }
+
+/* header: coloured top strip + accent line (brand blue / cyan) */
+.main-header-wrapper {
+    border-top: 6px solid transparent;
+    border-image: linear-gradient(90deg, #061233, #1d5fd6 55%, #22d3ee) 1;
+    border-bottom: 3px solid #22d3ee;
+}
+
+/* banner: full width, edge to edge, like a website cover */
 .hero.hero-banner {
     display: flex;
     align-items: flex-end;
     justify-content: center;
-    min-height: 340px;
+    width: 100vw;
+    margin: -24px calc(50% - 50vw) 0;
+    min-height: clamp(300px, 42vw, 440px);
     padding: 0;
+    border-radius: 0;
+    box-shadow: none;
+    border-bottom: 4px solid #22d3ee;
     background: #030a1f url('/hero-banner.svg') center / cover no-repeat;
 }
 .hero-banner::after {
@@ -702,7 +717,7 @@ button.action-btn.small { padding: 6px 12px; font-size: 13px; margin: 0; }
     inset: 0;
     background: linear-gradient(to top, rgba(3, 10, 31, 0.88) 0%, rgba(3, 10, 31, 0.45) 38%, rgba(3, 10, 31, 0) 70%);
 }
-.hero-banner-text { position: relative; z-index: 1; padding: 0 20px 32px; }
+.hero-banner-text { position: relative; z-index: 1; padding: 0 20px 36px; }
 .hero-banner-text h2 { text-shadow: 0 2px 12px rgba(0, 0, 0, 0.45); }
 .hero-banner-text p { color: #67e8f9; font-weight: 600; letter-spacing: 0.04em; margin-bottom: 16px; }
-@media (max-width: 640px) { .hero.hero-banner { min-height: 280px; } }
+.hero-banner + #choose-role { margin-top: 40px; }
