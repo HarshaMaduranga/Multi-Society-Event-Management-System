@@ -7,7 +7,7 @@
 //    this user's own session is allowed to see (the database filters it, not us).
 
 // Tried in order; the next one is used when a model is unknown (404) or over its quota (429) or overloaded (503).
-const MODELS = [process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'].filter(Boolean);
+const MODELS = [process.env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash'].filter(Boolean);
 const MAX_MESSAGE = 500;
 const MAX_HISTORY = 6;
 const MAX_CONTEXT_CHARS = 14000;
