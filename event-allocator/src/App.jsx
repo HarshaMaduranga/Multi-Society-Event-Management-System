@@ -18,6 +18,7 @@ import {
     TaskItem,
     ToastStack,
 } from './components.jsx';
+import ChatWidget from './ChatWidget.jsx';
 import { fileToLogoDataUrl } from './image.js';
 import {
     ADMIN_ROLE,
@@ -1721,6 +1722,8 @@ function SocietySyncApp() {
                     onClose={() => closeDialog(dialog.id)}
                 />
             )}
+
+            <ChatWidget token={ctx.token} />
 
             <ToastStack toasts={toasts} onDismiss={dismissToast} />
         </div>
