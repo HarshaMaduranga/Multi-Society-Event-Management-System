@@ -10,18 +10,12 @@
       content="eB72VSJhYwbWN88EjINr6eRoBVTQE0WkDHQNHv73ajI"
     />
 
-    <!-- Favicon -->
+    <!-- Favicon (Google needs a square icon whose size is a multiple of 48px) -->
     <link rel="icon" href="/favicon.ico" sizes="any" />
-    <link
-      rel="icon"
-      type="image/png"
-      sizes="64x64"
-      href="/favicon.png?v=2"
-    />
-    <link
-      rel="apple-touch-icon"
-      href="/apple-touch-icon.png?v=2"
-    />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" />
 
     <!-- Viewport -->
     <meta
@@ -43,6 +37,8 @@
     />
 
     <meta name="author" content="SocietySync" />
+    <meta name="application-name" content="SocietySync" />
+    <meta name="apple-mobile-web-app-title" content="SocietySync" />
 
     <meta name="theme-color" content="#061233" />
 
@@ -54,6 +50,8 @@
 
     <!-- Open Graph (Facebook / WhatsApp) -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SocietySync" />
+    <meta property="og:image" content="https://societysync-liard.vercel.app/logo-full.png" />
     <meta
       property="og:title"
       content="SocietySync | University Society Management"
@@ -77,6 +75,17 @@
       name="twitter:description"
       content="One platform for university society events, members and activities."
     />
+
+    <!-- Tells Google the site name (shown above the result instead of the domain) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "SocietySync",
+        "alternateName": ["Society Sync", "SocietySync University Society Management"],
+        "url": "https://societysync-liard.vercel.app/"
+      }
+    </script>
   </head>
 
   <body>
