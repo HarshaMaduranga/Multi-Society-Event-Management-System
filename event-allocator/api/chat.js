@@ -1,12 +1,4 @@
-// Vercel serverless function: POST /api/chat
-// The Gemini key lives ONLY here (env var GEMINI_API_KEY). It never reaches the browser.
-//
-// What the bot may see:
-//  - Always: society names, events, crews (these are already public on the home page).
-//  - Only if CHAT_INCLUDE_TASKS=true AND the user is logged in: the task text that
-//    this user's own session is allowed to see (the database filters it, not us).
 
-// Tried in order; the next one is used when a model is unknown (404) or over its quota (429) or overloaded (503).
 const MODELS = [process.env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash'].filter(Boolean);
 const MAX_MESSAGE = 500;
 const MAX_HISTORY = 6;

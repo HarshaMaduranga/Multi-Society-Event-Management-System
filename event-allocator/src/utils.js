@@ -1,6 +1,3 @@
-// Shared constants + pure helper functions (no React in here)
-
-/* ---------- Dates ---------- */
 
 const pad = (n) => String(n).padStart(2, '0');
 

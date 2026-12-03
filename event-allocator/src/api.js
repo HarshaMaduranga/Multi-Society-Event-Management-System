@@ -1,5 +1,4 @@
-// All communication with the database lives in this file.
-// The website only calls the SQL functions defined in supabase/schema.sql.
+
 
 import { createClient } from '@supabase/supabase-js';
 
